@@ -72,6 +72,34 @@ describe("directory event date sorting", () => {
     ]);
   });
 
+  it("uses c_eventStartDate and c_eventStartTime when time is missing", () => {
+    const custom = (
+      id: string,
+      name: string,
+      c_eventStartDate?: string,
+      c_eventStartTime?: string
+    ) => ({ id, name, slug: id, c_eventStartDate, c_eventStartTime });
+    const sorted = sortByEventDate(
+      [
+        custom("a", "Abendgottesdienst", "2026-12-31", "16:30"),
+        custom("b", "Bibelkreis", "2026-12-24", "18.00"),
+        custom("c", "Christvesper", "2026-12-24", "15:00"),
+        custom("d", "Dankgottesdienst", "2026-12-24"),
+        custom("e", "Erntedank", "2026-11-01"),
+        custom("f", "Frühandacht"),
+      ],
+      now
+    );
+    expect(sorted.map((child) => child.id)).toEqual([
+      "d", // date only sorts before times on the same day
+      "c",
+      "b", // "18.00" is read as 18:00
+      "a",
+      "e", // past
+      "f", // no date
+    ]);
+  });
+
   it("only sorts by date when children carry a start date", () => {
     const sorted = getSortedDirectoryChildren([
       { name: "Beta", slug: "beta", address: {} },

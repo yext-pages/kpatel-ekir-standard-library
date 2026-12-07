@@ -32,10 +32,32 @@ export const DirectoryChildrenProvider = ({
 export const useDirectoryChildren = (): DirectoryChild[] =>
   React.useContext(DirectoryChildrenContext);
 
-/** The event start ("YYYY-MM-DDTHH:mm") from the built-in `time` field. */
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}/;
+const TIME_PATTERN = /^(\d{1,2})[:.](\d{2})/;
+
+/**
+ * The event start as a sortable "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" string.
+ * Reads the built-in `time.start` field, or the custom `c_eventStartDate`
+ * ("YYYY-MM-DD") with the optional `c_eventStartTime` ("HH:mm" or "HH.mm").
+ */
 const getEventStart = (child: DirectoryChild): string | undefined => {
   const start = child?.time?.start;
-  return typeof start === "string" && start.length >= 10 ? start : undefined;
+  if (typeof start === "string" && DATE_PATTERN.test(start)) {
+    return start;
+  }
+
+  const startDate = child?.c_eventStartDate;
+  if (typeof startDate !== "string" || !DATE_PATTERN.test(startDate)) {
+    return undefined;
+  }
+  const date = startDate.slice(0, 10);
+  const timeMatch =
+    typeof child?.c_eventStartTime === "string"
+      ? TIME_PATTERN.exec(child.c_eventStartTime.trim())
+      : null;
+  return timeMatch
+    ? `${date}T${timeMatch[1].padStart(2, "0")}:${timeMatch[2]}`
+    : date;
 };
 
 /** Today's date as "YYYY-MM-DD" in the runtime's local time zone. */
@@ -77,8 +99,8 @@ export const sortByEventDate = (
 
 /**
  * Returns the directory grid children in display order. When the children
- * carry an event start date (`time.start`), they are sorted by date; otherwise
- * they are sorted alphabetically by name.
+ * carry an event start date (`time.start` or `c_eventStartDate`), they are
+ * sorted by date; otherwise they are sorted alphabetically by name.
  */
 export const getSortedDirectoryChildren = (
   directoryChildren: unknown

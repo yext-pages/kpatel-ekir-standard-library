@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "yext_standard-library",
-  "displayName": "Standard Library",
-  "description": "The original Pages for Marketers sections.",
+  "id": "ekir-standard-library",
+  "displayName": "EKIR Standard Library",
+  "description": "Standard Library fork for EKIR with directory search and event date sorting.",
   "locales": [
     "cs",
     "da",

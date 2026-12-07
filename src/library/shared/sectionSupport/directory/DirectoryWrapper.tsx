@@ -29,7 +29,9 @@ import {
   type YextFieldDefinition,
   YextFields,
 } from "@yext/visual-editor/section-library-support";
+import { useTranslation } from "react-i18next";
 import { Body } from "../atoms/body.tsx";
+import { Heading } from "../atoms/heading.tsx";
 import { MaybeLink } from "../atoms/maybeLink.tsx";
 import { PageSection } from "../atoms/pageSection.tsx";
 import {
@@ -43,7 +45,14 @@ import {
   getSortedDirectoryChildren,
 } from "./directoryChildReference.tsx";
 import { FaInfoCircle } from "react-icons/fa";
-import type { DirectoryStyles } from "./Directory.tsx";
+import type { DirectoryListLayout, DirectoryStyles } from "./Directory.tsx";
+import {
+  ALPHABET,
+  getLetterSectionId,
+  groupByLetter,
+  matchesSearchQuery,
+  NON_LETTER_KEY,
+} from "./directoryListUtils.ts";
 import { z } from "zod";
 
 export type DirectoryGridProps = {
@@ -239,8 +248,35 @@ const getNormalizedDirectoryGridData = (
   },
 });
 
+type DirectoryListChild = {
+  id: string;
+  name: string;
+  slug: string;
+  meta?: {
+    entityType?: {
+      id: "dm_country" | "dm_region" | "dm_city";
+    };
+  };
+  dm_addressCountryDisplayName?: string;
+  dm_addressRegionDisplayName?: string;
+  dm_baseEntityCount?: string;
+};
+
+const getDirectoryListLabel = (child: DirectoryListChild): string => {
+  switch (child?.meta?.entityType?.id) {
+    case "dm_country":
+      return child.dm_addressCountryDisplayName ?? child.name;
+    case "dm_region":
+      return child.dm_addressRegionDisplayName ?? child.name;
+    default:
+      return child.name;
+  }
+};
+
 export const DirectoryList = ({
   includeCount = false,
+  showSearch = false,
+  listLayout = "grid",
   streamDocument,
   directoryChildren,
   relativePrefixToRoot,
@@ -250,28 +286,46 @@ export const DirectoryList = ({
 }: {
   streamDocument: StreamDocument;
   includeCount?: boolean;
-  directoryChildren: {
-    id: string;
-    name: string;
-    slug: string;
-    meta?: {
-      entityType?: {
-        id: "dm_country" | "dm_region" | "dm_city";
-      };
-    };
-    dm_addressCountryDisplayName?: string;
-    dm_addressRegionDisplayName?: string;
-    dm_baseEntityCount?: string;
-  }[];
+  showSearch?: boolean;
+  listLayout?: DirectoryListLayout;
+  directoryChildren: DirectoryListChild[];
   relativePrefixToRoot: string;
   backgroundColor: ThemeColor;
   linkColor?: ThemeColor;
   textTransform?: DirectoryStyles["textTransform"];
 }) => {
-  const sortedDirectoryChildren = sortAlphabetically(
-    [...directoryChildren],
-    "name"
+  const { t } = useTranslation();
+  const searchInputId = React.useId();
+  const [searchQuery, setSearchQuery] = React.useState("");
+
+  // Keep each child's original sorted index so analytics event names stay
+  // stable while the visitor filters the list.
+  const sortedItems = React.useMemo(
+    () =>
+      sortAlphabetically([...directoryChildren], "name").map((child, idx) => ({
+        child,
+        idx,
+        label: getDirectoryListLabel(child),
+      })),
+    [directoryChildren]
   );
+  const visibleItems = React.useMemo(
+    () =>
+      showSearch
+        ? sortedItems.filter((item) =>
+            matchesSearchQuery(item.label, searchQuery)
+          )
+        : sortedItems,
+    [showSearch, sortedItems, searchQuery]
+  );
+  const letterGroups = React.useMemo(
+    () =>
+      listLayout === "alphabetical"
+        ? groupByLetter(visibleItems, (item) => item.label)
+        : [],
+    [listLayout, visibleItems]
+  );
+
   const linkTextTransformValue = (
     getThemeValue("--textTransform-link-textTransform", streamDocument) ?? ""
   ).toLowerCase();
@@ -284,54 +338,124 @@ export const DirectoryList = ({
         : "var(--textTransform-link-textTransform)"
       : textTransform;
 
-  return (
-    <PageSection verticalPadding="sm" background={backgroundColor}>
-      <ul className="grid lg:grid-cols-4 md:grid-cols-3 sm:grid-cols-2 grid-cols-1">
-        {sortedDirectoryChildren.map((child, idx) => {
-          const childSlug = resolveDirectoryListChildren(streamDocument, child);
-          let label;
-          switch (child?.meta?.entityType?.id) {
-            case "dm_country":
-              label = child.dm_addressCountryDisplayName ?? child.name;
-              break;
-            case "dm_region":
-              label = child.dm_addressRegionDisplayName ?? child.name;
-              break;
-            case "dm_city":
-              label = child.name;
-              break;
-            default:
-              label = child.name;
+  const renderItem = ({ child, idx, label }: (typeof sortedItems)[number]) => {
+    const childSlug = resolveDirectoryListChildren(streamDocument, child);
+    return (
+      <li key={child.id ?? idx}>
+        <MaybeLink
+          eventName={`child${idx}`}
+          variant="directoryLink"
+          color={linkColor}
+          href={
+            relativePrefixToRoot ? relativePrefixToRoot + childSlug : childSlug
           }
+        >
+          <Body
+            style={{
+              textTransform:
+                resolvedTextTransform as React.CSSProperties["textTransform"],
+            }}
+          >
+            {label}
+            {includeCount && child.dm_baseEntityCount != null
+              ? ` (${child.dm_baseEntityCount})`
+              : ""}
+          </Body>
+        </MaybeLink>
+      </li>
+    );
+  };
 
-          return (
-            <li key={idx}>
-              <MaybeLink
-                eventName={`child${idx}`}
-                variant="directoryLink"
-                color={linkColor}
-                href={
-                  relativePrefixToRoot
-                    ? relativePrefixToRoot + childSlug
-                    : childSlug
-                }
+  const listClassName =
+    "grid lg:grid-cols-4 md:grid-cols-3 sm:grid-cols-2 grid-cols-1";
+  const availableLetters = new Set(letterGroups.map((group) => group.letter));
+  const hasNonLetterGroup = availableLetters.has(NON_LETTER_KEY);
+
+  return (
+    <PageSection
+      verticalPadding="sm"
+      background={backgroundColor}
+      className="flex flex-col gap-6"
+    >
+      {showSearch && (
+        <div className="flex flex-col gap-2 w-full md:max-w-md">
+          <label
+            htmlFor={searchInputId}
+            className="font-body-fontFamily text-body-fontSize font-bold"
+          >
+            {t("directorySearchLabel", "Search by name")}
+          </label>
+          <input
+            id={searchInputId}
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t("directorySearchPlaceholder", "Enter a name")}
+            autoComplete="off"
+            className="w-full rounded-md border border-gray-400 bg-white px-4 py-2 font-body-fontFamily text-body-fontSize text-black focus:outline-none focus:ring-2 focus:ring-palette-primary"
+          />
+        </div>
+      )}
+
+      {listLayout === "alphabetical" && sortedItems.length > 0 && (
+        <nav aria-label={t("directoryAlphabetNavigation", "Jump to letter")}>
+          <ul className="flex flex-wrap gap-x-3 gap-y-2">
+            {[...ALPHABET, ...(hasNonLetterGroup ? [NON_LETTER_KEY] : [])].map(
+              (letter) => (
+                <li key={letter}>
+                  {availableLetters.has(letter) ? (
+                    <a
+                      href={`#${getLetterSectionId(letter)}`}
+                      className="font-body-fontFamily text-body-lg-fontSize font-bold underline-offset-4 hover:underline"
+                    >
+                      {letter}
+                    </a>
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="font-body-fontFamily text-body-lg-fontSize opacity-40"
+                    >
+                      {letter}
+                    </span>
+                  )}
+                </li>
+              )
+            )}
+          </ul>
+        </nav>
+      )}
+
+      {showSearch && visibleItems.length === 0 && (
+        <Body role="status">
+          {t("directorySearchNoResults", "No results match your search.")}
+        </Body>
+      )}
+
+      {listLayout === "alphabetical" ? (
+        <div className="flex flex-col gap-8">
+          {letterGroups.map((group) => (
+            <section
+              key={group.letter}
+              id={getLetterSectionId(group.letter)}
+              aria-labelledby={`${getLetterSectionId(group.letter)}-heading`}
+              className="scroll-mt-24"
+            >
+              <Heading
+                id={`${getLetterSectionId(group.letter)}-heading`}
+                level={3}
+                className="mb-3 border-b border-gray-300 pb-2"
               >
-                <Body
-                  style={{
-                    textTransform:
-                      resolvedTextTransform as React.CSSProperties["textTransform"],
-                  }}
-                >
-                  {label}
-                  {includeCount && child.dm_baseEntityCount != null
-                    ? ` (${child.dm_baseEntityCount})`
-                    : ""}
-                </Body>
-              </MaybeLink>
-            </li>
-          );
-        })}
-      </ul>
+                {group.letter}
+              </Heading>
+              <ul className={listClassName}>{group.items.map(renderItem)}</ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        visibleItems.length > 0 && (
+          <ul className={listClassName}>{visibleItems.map(renderItem)}</ul>
+        )
+      )}
     </PageSection>
   );
 };

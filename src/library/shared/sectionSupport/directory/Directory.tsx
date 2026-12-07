@@ -42,9 +42,26 @@ export interface DirectoryStyles {
   textTransform?: "none" | "default" | "lowercase" | "uppercase" | "capitalize";
 }
 
+/** How the directory list (non-card directory levels) is laid out. */
+export type DirectoryListLayout = "grid" | "alphabetical";
+
 export interface DirectoryProps {
   /** Whether directory list labels include the available base entity count. */
   includeCount?: boolean;
+
+  /**
+   * Whether a search bar is shown above the directory list. Typing filters the
+   * list in the browser to the names that contain the search text.
+   * @defaultValue false
+   */
+  showSearch?: boolean;
+
+  /**
+   * How the directory list is laid out. "alphabetical" groups names into one
+   * section per first letter and adds an A–Z navigation that links to them.
+   * @defaultValue grid
+   */
+  listLayout?: DirectoryListLayout;
 
   /**
    * This object contains properties for customizing the component's appearance.
@@ -74,6 +91,27 @@ const directoryFields: YextFields<DirectoryProps> = {
     options: [
       { label: msg("fields.options.yes", "Yes"), value: true },
       { label: msg("fields.options.no", "No"), value: false },
+    ],
+  },
+  showSearch: {
+    generation: { required: false },
+    type: "radio",
+    label: msg("fields.showSearchBar", "Show Search Bar"),
+    options: [
+      { label: msg("fields.options.yes", "Yes"), value: true },
+      { label: msg("fields.options.no", "No"), value: false },
+    ],
+  },
+  listLayout: {
+    generation: { required: false },
+    type: "radio",
+    label: msg("fields.listLayout", "List Layout"),
+    options: [
+      { label: msg("fields.options.grid", "Grid"), value: "grid" },
+      {
+        label: msg("fields.options.alphabetical", "Alphabetical (A–Z)"),
+        value: "alphabetical",
+      },
     ],
   },
   styles: {
@@ -171,6 +209,8 @@ const directoryFields: YextFields<DirectoryProps> = {
 
 const DirectoryComponent: PuckComponent<DirectoryProps> = ({
   includeCount,
+  showSearch,
+  listLayout,
   styles,
   slots,
 }) => {
@@ -195,6 +235,8 @@ const DirectoryComponent: PuckComponent<DirectoryProps> = ({
           <DirectoryList
             streamDocument={streamDocument}
             includeCount={includeCount}
+            showSearch={showSearch}
+            listLayout={listLayout}
             directoryChildren={streamDocument.dm_directoryChildren}
             relativePrefixToRoot={relativePrefixToRoot ?? ""}
             linkColor={styles.linkColor}
@@ -225,9 +267,19 @@ export const Directory: YextComponentConfig<DirectoryProps> = {
         "styles.objectFields.listBackgroundColor.visible",
         false
       );
-      const listFieldsHidden = setDeep(
+      const linkColorHidden = setDeep(
         updatedFields,
         "styles.objectFields.linkColor.visible",
+        false
+      );
+      const searchHidden = setDeep(
+        linkColorHidden,
+        "showSearch.visible",
+        false
+      );
+      const listFieldsHidden = setDeep(
+        searchHidden,
+        "listLayout.visible",
         false
       );
       return toPuckFields(
@@ -248,6 +300,8 @@ export const Directory: YextComponentConfig<DirectoryProps> = {
   },
   defaultProps: {
     includeCount: false,
+    showSearch: false,
+    listLayout: "grid",
     styles: {
       backgroundColor: backgroundColors.background1.value,
       listBackgroundColor: backgroundColors.background1.value,

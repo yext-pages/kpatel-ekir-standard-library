@@ -58,6 +58,16 @@ export const createDefaultLinkOverrideFieldValue =
     constantValueEnabled: false,
   });
 
+// Formats a "YYYY-MM-DD" date string as "DD.MM.YYYY".
+// String-based so the result is independent of the runtime's time zone.
+const formatEventStartDate = (value: unknown): string | undefined => {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  return match ? `${match[3]}.${match[2]}.${match[1]}` : undefined;
+};
+
 const isHeadingTextField = (
   value: unknown
 ): value is HeadingTextProps["data"]["text"] =>
@@ -272,6 +282,7 @@ const DirectoryCardComponent: PuckComponent<DirectoryCardProps> = (props) => {
       ),
     [parentData?.childRef, sortedDirectoryChildren]
   );
+  const eventStartDate = formatEventStartDate(resolvedChild?.c_eventStartDate);
   // Give nested slots a child-scoped document context instead of duplicating
   // child values into each slot's parentData.
   const childDocumentContext = React.useMemo(
@@ -413,6 +424,11 @@ const DirectoryCardComponent: PuckComponent<DirectoryCardProps> = (props) => {
     >
       <TemplatePropsContext.Provider value={childDocumentContext}>
         <div className="mb-2 max-w-full w-full">
+          {eventStartDate && (
+            <div className="font-body-fontFamily font-semibold text-body-sm-fontSize mb-1">
+              {eventStartDate}
+            </div>
+          )}
           <MaybeLink
             eventName={`link${index}`}
             alwaysHideCaret={true}
